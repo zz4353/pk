@@ -1,0 +1,13 @@
+services:
+  app:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - SANDBOX_IMAGE=project-sandbox:bookworm-slim
+      - SANDBOX_WORKSPACE_ACCESS=rw
+      - SANDBOX_MEMORY_MB=512
+      - SANDBOX_CPUS=1.0
+      - SANDBOX_TIMEOUT_SEC=300
+      - SANDBOX_NETWORK=false
+    group_add:
+      - ${DOCKER_GID:-999}
