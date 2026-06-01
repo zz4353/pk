@@ -13,13 +13,22 @@ import (
 type FsBridge struct {
 	containerID string
 	workdir     string
+	maxOutput   int
 }
 
 func NewFsBridge(containerID, workdir string) *FsBridge {
+	return NewFsBridgeWithConfig(containerID, workdir, DefaultConfig())
+}
+
+func NewFsBridgeWithConfig(containerID, workdir string, cfg Config) *FsBridge {
 	if workdir == "" {
 		workdir = DefaultConfig().Workdir
 	}
-	return &FsBridge{containerID: containerID, workdir: path.Clean(workdir)}
+	maxOutput := cfg.MaxOutputBytes
+	if maxOutput <= 0 {
+		maxOutput = DefaultConfig().MaxOutputBytes
+	}
+	return &FsBridge{containerID: containerID, workdir: path.Clean(workdir), maxOutput: maxOutput}
 }
 
 func (b *FsBridge) ReadFile(ctx context.Context, filePath string) (string, error) {
@@ -133,8 +142,8 @@ func (b *FsBridge) dockerExec(ctx context.Context, input []byte, args ...string)
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	stdout := &limitedBuffer{max: DefaultConfig().MaxOutputBytes}
-	stderr := &limitedBuffer{max: DefaultConfig().MaxOutputBytes}
+	stdout := &limitedBuffer{max: b.maxOutput}
+	stderr := &limitedBuffer{max: b.maxOutput}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 

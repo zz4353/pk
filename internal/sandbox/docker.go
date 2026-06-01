@@ -16,6 +16,7 @@ import (
 const sandboxLabel = "project.sandbox=true"
 
 type DockerSandbox struct {
+	mu          sync.Mutex
 	containerID string
 	name        string
 	key         string
@@ -69,17 +70,20 @@ func NewDockerManager(cfg Config) *DockerManager {
 }
 
 func (m *DockerManager) Get(ctx context.Context, key string, workspace string) (Sandbox, error) {
-	safeKey := sanitizeKey(key)
+	cfg := m.config
+	if err := validateConfig(cfg); err != nil {
+		return nil, err
+	}
+	safeKey := m.sandboxKey(key)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if existing := m.sandboxes[safeKey]; existing != nil {
-		existing.lastUsed = time.Now()
+		existing.touch()
 		return existing, nil
 	}
 
-	cfg := m.config
 	hostWorkspace := ""
 	if cfg.WorkspaceAccess != AccessNone {
 		if workspace == "" {
@@ -101,7 +105,7 @@ func (m *DockerManager) Get(ctx context.Context, key string, workspace string) (
 }
 
 func (m *DockerManager) Release(ctx context.Context, key string) error {
-	safeKey := sanitizeKey(key)
+	safeKey := m.sandboxKey(key)
 
 	m.mu.Lock()
 	sb := m.sandboxes[safeKey]
@@ -164,7 +168,7 @@ func (m *DockerManager) prune(ctx context.Context) error {
 
 	m.mu.RLock()
 	for key, sb := range m.sandboxes {
-		idleExpired := m.config.IdleHours > 0 && now.Sub(sb.lastUsed) > time.Duration(m.config.IdleHours)*time.Hour
+		idleExpired := m.config.IdleHours > 0 && now.Sub(sb.lastUsedAt()) > time.Duration(m.config.IdleHours)*time.Hour
 		ageExpired := m.config.MaxAgeDays > 0 && now.Sub(sb.createdAt) > time.Duration(m.config.MaxAgeDays)*24*time.Hour
 		if idleExpired || ageExpired {
 			expired = append(expired, key)
@@ -179,6 +183,48 @@ func (m *DockerManager) prune(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (m *DockerManager) sandboxKey(key string) string {
+	if m.config.Scope == ScopeShared {
+		return sanitizeKey(string(ScopeShared))
+	}
+	return sanitizeKey(key)
+}
+
+func runDockerContainer(ctx context.Context, args []string) ([]byte, error) {
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return exec.CommandContext(runCtx, "docker", args...).CombinedOutput()
+}
+
+func isContainerNameConflict(out []byte) bool {
+	text := strings.ToLower(string(out))
+	return strings.Contains(text, "container name") && strings.Contains(text, "already in use")
+}
+
+func removeExistingSandboxContainer(ctx context.Context, name, key string) error {
+	inspectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	format := `{{ index .Config.Labels "project.sandbox" }}
+{{ index .Config.Labels "project.sandbox.key" }}`
+	out, err := exec.CommandContext(inspectCtx, "docker", "inspect", "--format", format, name).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("inspect existing container %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	}
+
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 2 || lines[0] != "true" || lines[1] != key {
+		return fmt.Errorf("container %s already exists but is not this sandbox key", name)
+	}
+
+	rmCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, err = exec.CommandContext(rmCtx, "docker", "rm", "-f", name).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("remove existing container %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func createDockerSandbox(ctx context.Context, cfg Config, key string, workspace string) (*DockerSandbox, error) {
@@ -229,9 +275,13 @@ func createDockerSandbox(ctx context.Context, cfg Config, key string, workspace 
 	}
 	args = append(args, "-w", cfg.Workdir, cfg.Image, "sleep", "infinity")
 
-	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(runCtx, "docker", args...).CombinedOutput()
+	out, err := runDockerContainer(ctx, args)
+	if err != nil && isContainerNameConflict(out) {
+		if removeErr := removeExistingSandboxContainer(ctx, name, key); removeErr != nil {
+			return nil, fmt.Errorf("docker run sandbox: %w: %s; cleanup existing sandbox container: %v", err, strings.TrimSpace(string(out)), removeErr)
+		}
+		out, err = runDockerContainer(ctx, args)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("docker run sandbox: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -248,7 +298,21 @@ func createDockerSandbox(ctx context.Context, cfg Config, key string, workspace 
 }
 
 func (s *DockerSandbox) ID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.containerID
+}
+
+func (s *DockerSandbox) touch() {
+	s.mu.Lock()
+	s.lastUsed = time.Now()
+	s.mu.Unlock()
+}
+
+func (s *DockerSandbox) lastUsedAt() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastUsed
 }
 
 func (s *DockerSandbox) Exec(ctx context.Context, command []string, workDir string) (*ExecResult, error) {
@@ -263,11 +327,16 @@ func (s *DockerSandbox) Exec(ctx context.Context, command []string, workDir stri
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	containerID := s.ID()
+	if containerID == "" {
+		return nil, errors.New("sandbox container is destroyed")
+	}
+
 	args := []string{"exec"}
 	if workDir != "" {
 		args = append(args, "-w", workDir)
 	}
-	args = append(args, s.containerID)
+	args = append(args, containerID)
 	args = append(args, command...)
 
 	cmd := exec.CommandContext(execCtx, "docker", args...)
@@ -290,7 +359,7 @@ func (s *DockerSandbox) Exec(ctx context.Context, command []string, workDir stri
 		}
 	}
 
-	s.lastUsed = time.Now()
+	s.touch()
 	return &ExecResult{
 		ExitCode: exitCode,
 		Stdout:   stdout.String(),
@@ -299,17 +368,22 @@ func (s *DockerSandbox) Exec(ctx context.Context, command []string, workDir stri
 }
 
 func (s *DockerSandbox) Destroy(ctx context.Context) error {
-	if s.containerID == "" {
+	containerID := s.ID()
+	if containerID == "" {
 		return nil
 	}
 	destroyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(destroyCtx, "docker", "rm", "-f", s.containerID).CombinedOutput()
+	out, err := exec.CommandContext(destroyCtx, "docker", "rm", "-f", containerID).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("docker rm sandbox %s: %w: %s", s.containerID, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("docker rm sandbox %s: %w: %s", containerID, err, strings.TrimSpace(string(out)))
 	}
-	s.containerID = ""
+	s.mu.Lock()
+	if s.containerID == containerID {
+		s.containerID = ""
+	}
+	s.mu.Unlock()
 	return nil
 }
 

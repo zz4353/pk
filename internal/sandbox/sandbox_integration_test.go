@@ -53,7 +53,7 @@ func TestSandboxExecPython(t *testing.T) {
 func TestSandboxFileWriteReadEdit(t *testing.T) {
 	cfg := DefaultConfig()
 	_, sb, workspace := requireDockerSandbox(t, cfg)
-	fs := NewFsBridge(sb.ID(), cfg.Workdir)
+	fs := NewFsBridgeWithConfig(sb.ID(), cfg.Workdir, cfg)
 
 	if err := fs.WriteFile(context.Background(), "data/input.txt", "one\n", false); err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestSandboxWorkspaceReadOnly(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.WorkspaceAccess = AccessRO
 	_, sb, _ := requireDockerSandbox(t, cfg)
-	fs := NewFsBridge(sb.ID(), cfg.Workdir)
+	fs := NewFsBridgeWithConfig(sb.ID(), cfg.Workdir, cfg)
 
 	if err := fs.WriteFile(context.Background(), "blocked.txt", "nope", false); err == nil {
 		t.Fatal("expected write to read-only workspace to fail")

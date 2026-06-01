@@ -25,6 +25,66 @@ func TestSanitizeKey(t *testing.T) {
 	}
 }
 
+func TestNormalizeConfigAllowsExplicitHardeningOverrides(t *testing.T) {
+	cfg := Config{
+		ReadOnlyRoot:    false,
+		ReadOnlyRootSet: true,
+		CapDrop:         []string{},
+		Tmpfs:           []string{},
+	}
+
+	got := normalizeConfig(cfg)
+	if got.ReadOnlyRoot {
+		t.Fatal("ReadOnlyRoot should allow an explicit false override")
+	}
+	if got.CapDrop == nil || len(got.CapDrop) != 0 {
+		t.Fatalf("CapDrop = %#v, want explicit empty slice", got.CapDrop)
+	}
+	if got.Tmpfs == nil || len(got.Tmpfs) != 0 {
+		t.Fatalf("Tmpfs = %#v, want explicit empty slice", got.Tmpfs)
+	}
+}
+
+func TestValidateConfigRejectsInvalidEnums(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.WorkspaceAccess = Access("write-everything")
+	if err := validateConfig(cfg); err == nil {
+		t.Fatal("expected invalid workspace access error")
+	}
+
+	cfg = DefaultConfig()
+	cfg.Scope = Scope("agent")
+	if err := validateConfig(cfg); err == nil {
+		t.Fatal("expected invalid scope error")
+	}
+}
+
+func TestNormalizeConfigKeepsInvalidNumbersForValidation(t *testing.T) {
+	cfg := normalizeConfig(Config{MemoryMB: -1})
+	if err := validateConfig(cfg); err == nil {
+		t.Fatal("expected invalid memory error")
+	}
+}
+
+func TestDockerManagerSandboxKeyHonorsSharedScope(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Scope = ScopeShared
+	cfg.PruneIntervalMin = -1
+	m := NewDockerManager(cfg)
+	defer m.Stop()
+
+	if got := m.sandboxKey("session-a"); got != "shared" {
+		t.Fatalf("shared sandbox key = %q, want shared", got)
+	}
+
+	cfg.Scope = ScopeSession
+	m = NewDockerManager(cfg)
+	defer m.Stop()
+	if got := m.sandboxKey("session:a"); got != "session-a" {
+		t.Fatalf("session sandbox key = %q, want session-a", got)
+	}
+}
+
 func TestLimitedBuffer(t *testing.T) {
 	lb := &limitedBuffer{max: 8}
 	if _, err := lb.Write([]byte("hello")); err != nil {
@@ -41,6 +101,15 @@ func TestLimitedBuffer(t *testing.T) {
 	got := lb.String()
 	if !strings.HasPrefix(got, "abc") || !strings.Contains(got, "[output truncated]") {
 		t.Fatalf("over limit = %q", got)
+	}
+}
+
+func TestFsBridgeUsesConfiguredOutputLimit(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxOutputBytes = 12
+	b := NewFsBridgeWithConfig("container", "/workspace", cfg)
+	if b.maxOutput != 12 {
+		t.Fatalf("maxOutput = %d, want 12", b.maxOutput)
 	}
 }
 

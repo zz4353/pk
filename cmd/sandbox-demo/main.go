@@ -40,7 +40,7 @@ func main() {
 	sb, err := mgr.Get(ctx, "demo-session", absWorkspace)
 	must(err)
 
-	fs := sandbox.NewFsBridge(sb.ID(), cfg.Workdir)
+	fs := sandbox.NewFsBridgeWithConfig(sb.ID(), cfg.Workdir, cfg)
 	must(fs.WriteFile(ctx, "hello.py", "print(\"hello from sandbox\")\n", false))
 
 	res, err := sb.Exec(ctx, []string{"python3", "/workspace/hello.py"}, cfg.Workdir)

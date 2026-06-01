@@ -25,13 +25,16 @@ type Config struct {
 	TimeoutSec     int
 	NetworkEnabled bool
 
-	ReadOnlyRoot   bool
-	CapDrop        []string
-	Tmpfs          []string
-	TmpfsSizeMB    int
-	PidsLimit      int
-	User           string
-	MaxOutputBytes int
+	// ReadOnlyRootSet allows callers to explicitly set ReadOnlyRoot to false
+	// while still letting zero-value Config use the default.
+	ReadOnlyRoot    bool
+	ReadOnlyRootSet bool
+	CapDrop         []string
+	Tmpfs           []string
+	TmpfsSizeMB     int
+	PidsLimit       int
+	User            string
+	MaxOutputBytes  int
 
 	ContainerPrefix string
 	Workdir         string
@@ -51,6 +54,7 @@ func DefaultConfig() Config {
 		TimeoutSec:        300,
 		NetworkEnabled:    false,
 		ReadOnlyRoot:      true,
+		ReadOnlyRootSet:   true,
 		CapDrop:           []string{"ALL"},
 		Tmpfs:             []string{"/tmp", "/var/tmp", "/run"},
 		PidsLimit:         256,
@@ -76,34 +80,38 @@ func normalizeConfig(cfg Config) Config {
 	if cfg.Scope != "" {
 		normalized.Scope = cfg.Scope
 	}
-	if cfg.MemoryMB > 0 {
+	if cfg.MemoryMB != 0 {
 		normalized.MemoryMB = cfg.MemoryMB
 	}
-	if cfg.CPUs > 0 {
+	if cfg.CPUs != 0 {
 		normalized.CPUs = cfg.CPUs
 	}
-	if cfg.TimeoutSec > 0 {
+	if cfg.TimeoutSec != 0 {
 		normalized.TimeoutSec = cfg.TimeoutSec
 	}
 	if cfg.NetworkEnabled {
 		normalized.NetworkEnabled = true
 	}
-	if len(cfg.CapDrop) > 0 {
+	if cfg.ReadOnlyRootSet {
+		normalized.ReadOnlyRoot = cfg.ReadOnlyRoot
+		normalized.ReadOnlyRootSet = true
+	}
+	if cfg.CapDrop != nil {
 		normalized.CapDrop = cfg.CapDrop
 	}
-	if len(cfg.Tmpfs) > 0 {
+	if cfg.Tmpfs != nil {
 		normalized.Tmpfs = cfg.Tmpfs
 	}
-	if cfg.TmpfsSizeMB > 0 {
+	if cfg.TmpfsSizeMB != 0 {
 		normalized.TmpfsSizeMB = cfg.TmpfsSizeMB
 	}
-	if cfg.PidsLimit > 0 {
+	if cfg.PidsLimit != 0 {
 		normalized.PidsLimit = cfg.PidsLimit
 	}
 	if cfg.User != "" {
 		normalized.User = cfg.User
 	}
-	if cfg.MaxOutputBytes > 0 {
+	if cfg.MaxOutputBytes != 0 {
 		normalized.MaxOutputBytes = cfg.MaxOutputBytes
 	}
 	if cfg.ContainerPrefix != "" {
@@ -112,10 +120,10 @@ func normalizeConfig(cfg Config) Config {
 	if cfg.Workdir != "" {
 		normalized.Workdir = cfg.Workdir
 	}
-	if cfg.IdleHours > 0 {
+	if cfg.IdleHours != 0 {
 		normalized.IdleHours = cfg.IdleHours
 	}
-	if cfg.MaxAgeDays > 0 {
+	if cfg.MaxAgeDays != 0 {
 		normalized.MaxAgeDays = cfg.MaxAgeDays
 	}
 	if cfg.PruneIntervalMin < 0 {
@@ -124,4 +132,54 @@ func normalizeConfig(cfg Config) Config {
 		normalized.PruneIntervalMin = cfg.PruneIntervalMin
 	}
 	return normalized
+}
+
+func validateConfig(cfg Config) error {
+	if cfg.Image == "" {
+		return configError("image is required")
+	}
+	if cfg.Workdir == "" {
+		return configError("workdir is required")
+	}
+	switch cfg.WorkspaceAccess {
+	case AccessNone, AccessRO, AccessRW:
+	default:
+		return configError("workspace access must be none, ro, or rw")
+	}
+	switch cfg.Scope {
+	case ScopeSession, ScopeShared:
+	default:
+		return configError("scope must be session or shared")
+	}
+	if cfg.MemoryMB < 0 {
+		return configError("memory_mb cannot be negative")
+	}
+	if cfg.CPUs < 0 {
+		return configError("cpus cannot be negative")
+	}
+	if cfg.TimeoutSec < 0 {
+		return configError("timeout_sec cannot be negative")
+	}
+	if cfg.TmpfsSizeMB < 0 {
+		return configError("tmpfs_size_mb cannot be negative")
+	}
+	if cfg.PidsLimit < 0 {
+		return configError("pids_limit cannot be negative")
+	}
+	if cfg.MaxOutputBytes < 0 {
+		return configError("max_output_bytes cannot be negative")
+	}
+	if cfg.IdleHours < 0 {
+		return configError("idle_hours cannot be negative")
+	}
+	if cfg.MaxAgeDays < 0 {
+		return configError("max_age_days cannot be negative")
+	}
+	return nil
+}
+
+type configError string
+
+func (e configError) Error() string {
+	return "invalid sandbox config: " + string(e)
 }
