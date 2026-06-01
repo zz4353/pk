@@ -198,14 +198,18 @@ go test ./internal/sandbox</code></pre>
     <section>
       <h2>5. Chay demo CLI</h2>
       <p>Demo se tao workspace host, tao container sandbox, ghi file Python qua container, chay Python, edit file, list workspace, test network disabled va cleanup container.</p>
-      <pre><code>go run ./cmd/sandbox-demo --workspace /tmp/sandbox-demo</code></pre>
+      <pre><code>mkdir -p ./sandbox-demo-workspace
+go run ./cmd/sandbox-demo --workspace ./sandbox-demo-workspace</code></pre>
       <p>Ket qua mong doi co cac dong gan nhu:</p>
       <pre><code>python exit=0 stdout=hello from sandbox
 edited content="two\n"
 host bind mount content="two\n"
 network test exit=...</code></pre>
       <div class="note">
-        Sau demo, file <code>/tmp/sandbox-demo/data/input.txt</code> tren host phai co noi dung <code>two</code>, vi workspace duoc bind mount vao container tai <code>/workspace</code>.
+        Sau demo, file <code>./sandbox-demo-workspace/data/input.txt</code> tren host phai co noi dung <code>two</code>, vi workspace duoc bind mount vao container tai <code>/workspace</code>.
+      </div>
+      <div class="note warning">
+        Neu dung Docker Desktop va gap loi <code>mounts denied</code>, hay dung workspace nam trong thu muc project nhu lenh tren, hoac vao Docker Desktop -> Settings/Preferences -> Resources -> File Sharing de share path ban muon mount.
       </div>
     </section>
 
@@ -213,7 +217,7 @@ network test exit=...</code></pre>
       <h2>6. Chay integration test</h2>
       <p>Integration test can Docker daemon va image <code>project-sandbox:bookworm-slim</code> da build:</p>
       <pre><code>go test -tags integration ./internal/sandbox</code></pre>
-      <p>Cac test nay kiem tra exec Python, write/read/edit qua <code>FsBridge</code>, mount read-only, network disabled va output truncation.</p>
+      <p>Cac test nay kiem tra exec Python, write/read/edit qua <code>FsBridge</code>, mount read-only, network disabled va output truncation. Workspace test duoc tao tam trong <code>.sandbox-integration-workspaces</code> de tranh loi Docker Desktop khong share <code>/tmp</code>.</p>
     </section>
 
     <section>

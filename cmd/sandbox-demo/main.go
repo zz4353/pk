@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	workspace := flag.String("workspace", "/tmp/sandbox-demo", "host workspace path")
+	workspace := flag.String("workspace", "./sandbox-demo-workspace", "host workspace path")
 	flag.Parse()
 
 	ctx := context.Background()

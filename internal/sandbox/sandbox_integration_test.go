@@ -21,13 +21,20 @@ func requireDockerSandbox(t *testing.T, cfg Config) (*DockerManager, Sandbox, st
 		t.Skipf("sandbox image unavailable: %v", err)
 	}
 
-	workspace := t.TempDir()
+	workspace := filepath.Join(".sandbox-integration-workspaces", sanitizeKey(t.Name()))
+	if err := os.RemoveAll(workspace); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	cfg.ContainerPrefix = "project-sbx-test-"
 	cfg.PruneIntervalMin = -1
 	mgr := NewDockerManager(cfg)
 	t.Cleanup(func() {
 		_ = mgr.ReleaseAll(context.Background())
 		mgr.Stop()
+		_ = os.RemoveAll(workspace)
 	})
 
 	sb, err := mgr.Get(ctx, t.Name(), workspace)

@@ -117,11 +117,11 @@ func TestResolvePath(t *testing.T) {
 	b := NewFsBridge("container", "/workspace")
 
 	tests := map[string]string{
-		"":                 "/workspace",
-		".":                "/workspace",
-		"src/main.py":      "/workspace/src/main.py",
-		"/workspace/file":  "/workspace/file",
-		"nested/../file":   "/workspace/file",
+		"":                "/workspace",
+		".":               "/workspace",
+		"src/main.py":     "/workspace/src/main.py",
+		"/workspace/file": "/workspace/file",
+		"nested/../file":  "/workspace/file",
 	}
 	for input, want := range tests {
 		got, err := b.resolvePath(input)
