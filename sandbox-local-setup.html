@@ -155,16 +155,16 @@
   <main>
     <header>
       <h1>Chay Docker Sandbox tren may local</h1>
-      <p class="lead">Checklist ngan gon de build image sandbox, cai Go, chay test va demo CLI trong project nay. May ban da co Docker thi chi can verify daemon dang chay truoc khi build image.</p>
+      <p class="lead">Checklist ngan gon de chuan bi Docker, cai Go, build image sandbox, chay test va demo CLI trong project nay.</p>
     </header>
 
     <section>
-      <h2>1. Kiem tra Docker</h2>
-      <p>Chay cac lenh nay tren host:</p>
+      <h2>1. Cai va kiem tra Docker</h2>
+      <p>Truoc het cai Docker Engine hoac Docker Desktop cho may local. Sau khi cai xong, mo terminal moi va kiem tra daemon dang chay:</p>
       <pre><code>docker version
 docker info</code></pre>
       <div class="note">
-        Neu lenh bao permission denied voi <code>/var/run/docker.sock</code>, them user cua ban vao group docker roi dang xuat/dang nhap lai:
+        Tren Linux, neu lenh bao permission denied voi <code>/var/run/docker.sock</code>, them user vao group docker roi dang xuat/dang nhap lai:
         <pre><code>sudo usermod -aG docker "$USER"</code></pre>
       </div>
     </section>
@@ -177,10 +177,14 @@ docker info</code></pre>
     </section>
 
     <section>
-      <h2>3. Cai Go</h2>
-      <p>Project khai bao <code>go 1.22</code>. Tren Ubuntu/Debian, cach gon nhat la cai tu go.dev hoac package manager moi. Vi package distro co the cu, nen nen kiem tra version sau khi cai:</p>
-      <pre><code>go version</code></pre>
-      <p>Can version <code>go1.22</code> hoac moi hon.</p>
+      <h2>3. Cai va kiem tra Go</h2>
+      <p>Project khai bao <code>go 1.22</code>, nen cai Go <code>1.22</code> hoac moi hon. Sau khi cai xong, mo terminal moi va kiem tra:</p>
+      <pre><code>which go
+which gofmt
+go version</code></pre>
+      <div class="note">
+        Neu cai Go bang file tar tu go.dev, thuong can them <code>/usr/local/go/bin</code> vao <code>PATH</code> de <code>go</code> va <code>gofmt</code> chay duoc.
+      </div>
     </section>
 
     <section>
@@ -188,7 +192,7 @@ docker info</code></pre>
       <p>Sau khi co Go:</p>
       <pre><code>gofmt -w internal/sandbox/*.go cmd/sandbox-demo/main.go
 go test ./internal/sandbox</code></pre>
-      <p>Unit test khong can Docker image, chi test key sanitize, output limit, path resolve, edit text va cwd mapping.</p>
+      <p>Unit test khong can Docker image. No test key sanitize, config default/validate, output limit, path resolve, edit text, scope key va cwd mapping.</p>
     </section>
 
     <section>
@@ -214,14 +218,17 @@ network test exit=...</code></pre>
 
     <section>
       <h2>7. Don container neu bi ngat ngang</h2>
-      <p>Demo/test co cleanup bang <code>docker rm -f</code>, nhung neu process bi kill giua chung thi co the xoa tay:</p>
+      <p>Demo/test co cleanup bang <code>docker rm -f</code>. Neu process bi kill giua chung, co the xem va xoa container sandbox con sot lai:</p>
       <pre><code>docker ps -a --filter label=project.sandbox=true
-docker rm -f $(docker ps -aq --filter label=project.sandbox=true)</code></pre>
+docker ps -aq --filter label=project.sandbox=true | xargs -r docker rm -f</code></pre>
+      <div class="note">
+        Code hien tai co tu xu ly truong hop container cu trung ten neu container do dung label <code>project.sandbox=true</code> va dung sandbox key, nen buoc nay chu yeu de don dep thu cong khi can.
+      </div>
     </section>
 
     <section>
       <h2>8. Neu app Go chay trong Docker Compose</h2>
-      <p>File <code>docker-compose.sandbox.yml</code> da duoc tao lam overlay mau de mount Docker socket vao container app.</p>
+      <p>File <code>docker-compose.sandbox.yml</code> chi la overlay mau de mount Docker socket vao mot service <code>app</code> da co san trong compose chinh. Rieng repo nho nay chua co compose app day du de chay doc lap.</p>
       <div class="note warning">
         Canh bao bao mat: mount <code>/var/run/docker.sock</code> gan nhu trao quyen root tren host cho app container. Chi dung trong moi truong local/trusted boundary; phase sau co the thay bang rootless Docker, DinD, Sysbox hoac VM isolation.
       </div>
